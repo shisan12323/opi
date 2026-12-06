@@ -1,0 +1,45 @@
+name: Real SocialMediaScraper OPI package lifecycle
+on:
+  push:
+    branches: [verify-socialmediascraper-opi]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native-opensuse:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        image: ['opensuse/tumbleweed:latest', 'opensuse/leap:16.0']
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - name: Build disposable real OpenSUSE test host
+        run: |
+          set -euo pipefail
+          docker build --build-arg BASE_IMAGE='${{ matrix.image }}' -t sms-opi-base -f .ci-sms/Dockerfile .ci-sms
+          docker image inspect sms-opi-base --format '{{.Id}}'
+      - name: Real OPI plugin registry and offline failure-safety tests
+        run: |
+          set -euo pipefail
+          docker run -d --name sms-opi --mount type=bind,source="$PWD",target=/opi,readonly sms-opi-base sleep infinity
+          docker exec sms-opi python3 test/04_check_plugins.py
+          docker exec sms-opi python3 test/12_socialmediascraper_plugin.py
+          echo OPI_ACTUAL_PLUGIN_REGISTRY_AND_OFFLINE_FAILURE_TESTS_OK
+      - name: Actual native confirmation download verification RPM conversion and zypper install
+        run: |
+          set -euo pipefail
+          docker exec sms-opi python3 .ci-sms/drive-install.py
+          docker commit sms-opi sms-opi-installed >/dev/null
+          docker rm -f sms-opi
+      - name: Actual isolated installed stdio integrity and native RPM removal
+        run: |
+          set -euo pipefail
+          docker run --rm --network none --mount type=bind,source="$PWD",target=/opi,readonly sms-opi-installed python3 .ci-sms/verify-installed.py
+      - name: Cleanup only this job container
+        if: always()
+        run: docker rm -f sms-opi 2>/dev/null || true
