@@ -9,3 +9,11 @@ c.close()
 assert c.exitstatus == 0, ('OPI native CLI exit',c.exitstatus,c.signalstatus)
 subprocess.run(['rpm','-q','socialmediascraper-mcp'],check=True)
 print('OPI_NATIVE_EXPLICIT_CONFIRM_LOCAL_RPM_INSTALL_OK',flush=True)
+
+listing=subprocess.check_output(['rpm','-q','--qf','[%{FILENAMES} %{FILEFLAGS:fflags}\n]','socialmediascraper-mcp'],text=True)
+print('OPI_DOC_FILE_FLAGS\n'+'\n'.join(x for x in listing.splitlines() if '/usr/share/doc/socialmediascraper-mcp' in x),flush=True)
+for config in ['/etc/zypp/zypp.conf','/etc/rpm/macros']:
+ try:
+  for line in open(config):
+   if 'excludedocs' in line or 'nodocs' in line:print('OPI_CONTAINER_DOC_POLICY '+line.strip(),flush=True)
+ except FileNotFoundError:pass

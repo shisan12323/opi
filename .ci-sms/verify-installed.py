@@ -1,10 +1,16 @@
 """Actual OpenSUSE RPM lifecycle and unchanged private runtime, cloud container only."""
-import pathlib,os,subprocess,json,hashlib,stat,tempfile,re,platform
+import pathlib,os,subprocess,json,hashlib,stat,tempfile,re,platform,gzip
 HERE=pathlib.Path(__file__).resolve().parent
 M=json.loads((HERE/'manifest.json').read_text());D=json.loads((HERE/'debian-proof.json').read_text())
 P=pathlib.Path('/usr/lib/socialmediascraper-mcp');DOC=pathlib.Path('/usr/share/doc/socialmediascraper-mcp');BIN=pathlib.Path('/usr/bin/socialmediascraper-mcp')
 checks=[]
 def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest()
+def doc_bytes(name):
+ p=DOC/name
+ if p.is_file():return p.read_bytes()
+ z=DOC/(name+'.gz')
+ if z.is_file():return gzip.decompress(z.read_bytes())
+ raise AssertionError('Required bundled license is not installed: '+name)
 def check(n,v):
  if not v:raise AssertionError(n)
  checks.append(n);print('OPI_NATIVE_CHECK '+n,flush=True)
@@ -13,7 +19,7 @@ check('real OpenSUSE distribution',platform.freedesktop_os_release().get('ID') i
 print('OPI_NATIVE_OS '+json.dumps(platform.freedesktop_os_release(),sort_keys=True),flush=True)
 check('actual x86_64 RPM package installed',subprocess.check_output(['rpm','-q','--qf','%{NAME} %{VERSION} %{ARCH}',M['packageName']],text=True)=='socialmediascraper-mcp 0.1.1 x86_64')
 check('RPM file verification clean',subprocess.run(['rpm','-V',M['packageName']],text=True,capture_output=True).returncode==0)
-check('private Node binary and full bundled notices unchanged',sha(P/'runtime/node')==D['embeddedNodeSha256'] and sha(DOC/'Node-LICENSE')==D['nodeLicenseSha256'])
+check('private Node binary and full bundled notices unchanged',sha(P/'runtime/node')==D['embeddedNodeSha256'] and hashlib.sha256(doc_bytes('Node-LICENSE')).hexdigest()==D['nodeLicenseSha256'])
 check('original Node version',subprocess.check_output([str(P/'runtime/node'),'--version'],text=True).strip()==M['nodeVersion'])
 c=M['bundle']
 for n,h in {**c['original13Hashes'],**c['extraHashes']}.items():
@@ -35,8 +41,8 @@ with tempfile.TemporaryDirectory() as empty:
  if run.returncode:print(run.stderr[-6000:],flush=True)
  check('actual original18 stdio assertions',run.returncode==0 and 'HOMEBREW_MCP_PREVIEW_OK checks=18' in run.stdout)
  print(run.stdout,flush=True)
-check('preserved provider homepage in installed docs','https://socialmediascraper.org/' in (DOC/'README.md').read_text())
-check('full component notices retained',(DOC/'copyright').stat().st_size>1000 and (DOC/'Node-LICENSE').stat().st_size>10000)
+check('preserved provider homepage in installed original app README','https://socialmediascraper.org/' in (P/'app/README.md').read_text())
+check('full component notices retained',len(doc_bytes('copyright'))>1000 and len(doc_bytes('Node-LICENSE'))>10000)
 sentinel=pathlib.Path('/tmp/socialmediascraper-unrelated-sentinel');sentinel.write_text('unrelated synthetic file')
 subprocess.run(['rpm','-e',M['packageName']],check=True)
 check('native RPM package removed',subprocess.run(['rpm','-q',M['packageName']],capture_output=True).returncode!=0)
